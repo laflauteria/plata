@@ -66,6 +66,7 @@ def load_config():
                 {
                     "amount": DEFAULTS["initial_amount"],
                     "date": DEFAULTS["deposit_date"],
+                    "is_initial": True,
                 }
             ],
         }
@@ -76,9 +77,16 @@ def load_config():
             {
                 "amount": float(deposit["amount"]),
                 "date": date.fromisoformat(deposit["date"]).isoformat(),
+                "is_initial": bool(deposit.get("is_initial", False)),
             }
             for deposit in saved["deposits"]
         ]
+        if not deposits:
+            raise ValueError("El historial debe incluir al menos un depósito.")
+        if not any(deposit["is_initial"] for deposit in deposits):
+            deposits[0]["is_initial"] = True
+        if sum(deposit["is_initial"] for deposit in deposits) != 1:
+            raise ValueError("El historial debe tener exactamente un depósito inicial.")
     else:
         deposits = [
             {
@@ -86,6 +94,7 @@ def load_config():
                 "date": date.fromisoformat(
                     saved.get("deposit_date", DEFAULTS["deposit_date"])
                 ).isoformat(),
+                "is_initial": True,
             }
         ]
     if not deposits:
@@ -114,9 +123,16 @@ def deposit_value(deposit, annual_rate, as_of=TODAY):
 
 
 def make_history(deposits, annual_rate):
-    start = pd.Timestamp(min(date.fromisoformat(item["date"]) for item in deposits))
+    first_deposit = min(date.fromisoformat(item["date"]) for item in deposits)
     end = pd.Timestamp(TODAY)
-    dates = pd.date_range(start=start, end=end, freq="D")
+    periods = pd.period_range(
+        start=pd.Timestamp(first_deposit).to_period("M"),
+        end=end.to_period("M"),
+        freq="M",
+    )
+    dates = pd.DatetimeIndex(
+        [min(period.end_time.normalize(), end) for period in periods]
+    )
     balance = pd.Series(0.0, index=dates)
     for deposit in deposits:
         deposit_date = pd.Timestamp(deposit["date"])
@@ -126,6 +142,23 @@ def make_history(deposits, annual_rate):
             (1 + annual_rate / 100) ** elapsed_years
         )
     return pd.DataFrame({"Saldo simulado": balance})
+
+
+def make_deposit_history(deposits):
+    by_month = {}
+    for deposit in deposits:
+        month = pd.Timestamp(deposit["date"]).to_period("M").to_timestamp()
+        monthly_amounts = by_month.setdefault(
+            month,
+            {"Depósito inicial": 0.0, "Depósitos adicionales": 0.0},
+        )
+        label = (
+            "Depósito inicial"
+            if deposit["is_initial"]
+            else "Depósitos adicionales"
+        )
+        monthly_amounts[label] += deposit["amount"]
+    return pd.DataFrame.from_dict(by_month, orient="index").sort_index()
 
 
 try:
@@ -141,6 +174,8 @@ annual_rate = float(config["annual_rate"])
 account_balance = sum(deposit_value(item, annual_rate) for item in deposits)
 accumulated_growth = account_balance - total_deposited
 history = make_history(deposits, annual_rate)
+deposit_history = make_deposit_history(deposits)
+initial_deposit = next(item for item in deposits if item["is_initial"])
 days_invested = max((TODAY - first_deposit_date).days, 0)
 
 with st.sidebar:
@@ -181,19 +216,23 @@ with tabs[0]:
             unsafe_allow_html=True,
         )
     st.write("")
-    st.subheader("Crecimiento de la cuenta")
-    st.line_chart(history, color="#e87924", height=280)
+    st.subheader("Evolución mensual del saldo")
+    st.bar_chart(history, color="#e87924", height=280)
     st.markdown(
         '<div class="plata-caption">Simulación ilustrativa; no representa una cuenta bancaria ni una oferta financiera.</div>',
         unsafe_allow_html=True,
     )
 
 with tabs[1]:
-    st.subheader("Evolución del saldo")
+    st.subheader("Evolución mensual del saldo")
     st.markdown(
         f"Desde el primer depósito, el **{first_deposit_date.strftime('%d/%m/%Y')}**, con una tasa anual de **{annual_rate:.2f}%**."
     )
-    st.line_chart(history, color="#e87924", height=380)
+    st.caption("Cada barra muestra el saldo al cierre del mes o a la fecha de hoy.")
+    st.bar_chart(history, color="#e87924", height=380)
+    st.subheader("Depósitos por mes")
+    st.caption("El depósito inicial y los adicionales se muestran por separado.")
+    st.bar_chart(deposit_history, height=320)
     st.dataframe(
         pd.DataFrame(
             {
@@ -214,6 +253,48 @@ with tabs[2]:
         "Esta app es pública: los datos se comparten entre visitantes y pueden perderse al reiniciar. "
         "No ingreses información financiera real."
     )
+    st.subheader("Depósito inicial")
+    with st.form("initial_deposit_settings"):
+        new_initial_amount = st.number_input(
+            "Monto inicial (MXN)",
+            min_value=0.0,
+            value=float(initial_deposit["amount"]),
+            step=1000.0,
+            format="%.2f",
+        )
+        new_initial_date = st.date_input(
+            "Fecha del depósito inicial",
+            value=date.fromisoformat(initial_deposit["date"]),
+            max_value=TODAY,
+            format="DD/MM/YYYY",
+        )
+        initial_submitted = st.form_submit_button(
+            "Guardar depósito inicial", type="primary"
+        )
+
+    if initial_submitted:
+        updated_config = {
+            "annual_rate": annual_rate,
+            "deposits": [
+                {
+                    **deposit,
+                    "amount": new_initial_amount,
+                    "date": new_initial_date.isoformat(),
+                }
+                if deposit["is_initial"]
+                else deposit
+                for deposit in deposits
+            ],
+        }
+        try:
+            with CONFIG_FILE.open("w", encoding="utf-8") as config_file:
+                json.dump(updated_config, config_file, ensure_ascii=False, indent=2)
+        except OSError as error:
+            st.error(f"No se pudo guardar el depósito inicial: {error}")
+        else:
+            st.success("Depósito inicial actualizado.")
+            st.rerun()
+
     with st.form("annual_rate_settings"):
         new_annual_rate = st.number_input(
             "Tasa anual (%)",
@@ -259,6 +340,7 @@ with tabs[2]:
                 {
                     "amount": new_deposit_amount,
                     "date": new_deposit_date.isoformat(),
+                    "is_initial": False,
                 },
             ],
         }
@@ -274,6 +356,7 @@ with tabs[2]:
     st.subheader("Historial de depósitos")
     deposit_rows = [
         {
+            "Tipo": "Inicial" if item["is_initial"] else "Adicional",
             "Fecha": date.fromisoformat(item["date"]).strftime("%d/%m/%Y"),
             "Monto depositado": money(item["amount"]),
             "Valor simulado actual": money(deposit_value(item, annual_rate)),

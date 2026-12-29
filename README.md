@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-La aplicación tiene pestañas de resumen, evolución y configuración. En configuración puedes añadir depósitos con su monto y fecha; el saldo y el crecimiento acumulado se calculan aplicando la tasa anual a cada depósito desde su fecha. El historial se guarda en `plata_config.json` (ignorado por Git). Como la app desplegada es pública, los datos se comparten entre visitantes; en Streamlit Community Cloud, el archivo no es almacenamiento persistente y puede perderse cuando la app se reinicia o se vuelve a desplegar. No ingreses información financiera real.
+La aplicación tiene pestañas de resumen, evolución y configuración. En configuración puedes modificar el monto y la fecha del depósito inicial, y añadir depósitos con su monto y fecha. El saldo se muestra en barras mensuales; un segundo gráfico distingue el depósito inicial de los adicionales. El crecimiento acumulado se calcula aplicando la tasa anual a cada depósito desde su fecha. El historial se guarda en `plata_config.json` (ignorado por Git). Como la app desplegada es pública, los datos se comparten entre visitantes; en Streamlit Community Cloud, el archivo no es almacenamiento persistente y puede perderse cuando la app se reinicia o se vuelve a desplegar. No ingreses información financiera real.
 
 El logo se carga desde `assets/logo_flauteria.png`.
 
