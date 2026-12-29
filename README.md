@@ -1,6 +1,6 @@
 # Plata
 
-Aplicación ficticia para simular el resumen y la evolución de una cuenta de inversión. No se conecta a bancos ni ofrece asesoría financiera.
+Prototipo ficticio de una vista bancaria en Streamlit para explorar el resumen de una cuenta y simular su crecimiento. No se conecta a bancos ni ofrece asesoría financiera.
 
 ## Ejecutar en Windows
 
@@ -17,13 +17,10 @@ La aplicación tiene pestañas de resumen, evolución y configuración. Los dato
 
 El logo se carga desde `assets/logo_flauteria.png`.
 
-## Publicar en GitHub
+## Repositorio
 
-Este proyecto ya tiene un repositorio Git local en la carpeta `plata`. Crea un repositorio vacío llamado `plata` en GitHub y enlázalo desde esta carpeta:
+El proyecto está publicado en [github.com/laflauteria/plata](https://github.com/laflauteria/plata). Para subir cambios nuevos:
 
 ```powershell
-git remote add origin https://github.com/TU_USUARIO/plata.git
-git push -u origin main
+git push
 ```
-
-Reemplaza `TU_USUARIO` por tu usuario de GitHub. Elige privado o público al crear el repositorio.
