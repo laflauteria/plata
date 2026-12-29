@@ -2,6 +2,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -178,6 +179,54 @@ deposit_history = make_deposit_history(deposits)
 initial_deposit = next(item for item in deposits if item["is_initial"])
 days_invested = max((TODAY - first_deposit_date).days, 0)
 
+balance_chart = (
+    alt.Chart(history.rename_axis("Mes").reset_index())
+    .mark_bar(size=24, color="#e87924")
+    .encode(
+        x=alt.X(
+            "Mes:T",
+            title="Mes",
+            axis=alt.Axis(format="%b %Y", labelAngle=-45),
+        ),
+        y=alt.Y("Saldo simulado:Q", title="Saldo simulado (MXN)"),
+        tooltip=[
+            alt.Tooltip("Mes:T", title="Mes", format="%b %Y"),
+            alt.Tooltip("Saldo simulado:Q", title="Saldo (MXN)", format=",.2f"),
+        ],
+    )
+)
+deposit_chart_data = deposit_history.rename_axis("Mes").reset_index().melt(
+    id_vars="Mes",
+    var_name="Tipo",
+    value_name="Monto",
+)
+deposit_chart = (
+    alt.Chart(deposit_chart_data)
+    .mark_bar(size=24)
+    .encode(
+        x=alt.X(
+            "Mes:T",
+            title="Mes",
+            axis=alt.Axis(format="%b %Y", labelAngle=-45),
+        ),
+        y=alt.Y("Monto:Q", title="Depósitos (MXN)", stack="zero"),
+        color=alt.Color(
+            "Tipo:N",
+            title="Tipo de depósito",
+            scale=alt.Scale(
+                domain=["Depósito inicial", "Depósitos adicionales"],
+                range=["#e87924", "#75808a"],
+            ),
+        ),
+        order=alt.Order("Tipo:N", sort="ascending"),
+        tooltip=[
+            alt.Tooltip("Mes:T", title="Mes", format="%b %Y"),
+            alt.Tooltip("Tipo:N", title="Tipo"),
+            alt.Tooltip("Monto:Q", title="Monto (MXN)", format=",.2f"),
+        ],
+    )
+)
+
 with st.sidebar:
     if LOGO_FILE.exists():
         st.image(str(LOGO_FILE), width="stretch")
@@ -217,7 +266,7 @@ with tabs[0]:
         )
     st.write("")
     st.subheader("Evolución mensual del saldo")
-    st.bar_chart(history, color="#e87924", height=280)
+    st.altair_chart(balance_chart, width="stretch", height=280)
     st.markdown(
         '<div class="plata-caption">Simulación ilustrativa; no representa una cuenta bancaria ni una oferta financiera.</div>',
         unsafe_allow_html=True,
@@ -229,10 +278,10 @@ with tabs[1]:
         f"Desde el primer depósito, el **{first_deposit_date.strftime('%d/%m/%Y')}**, con una tasa anual de **{annual_rate:.2f}%**."
     )
     st.caption("Cada barra muestra el saldo al cierre del mes o a la fecha de hoy.")
-    st.bar_chart(history, color="#e87924", height=380)
+    st.altair_chart(balance_chart, width="stretch", height=380)
     st.subheader("Depósitos por mes")
     st.caption("El depósito inicial y los adicionales se muestran por separado.")
-    st.bar_chart(deposit_history, height=320)
+    st.altair_chart(deposit_chart, width="stretch", height=320)
     st.dataframe(
         pd.DataFrame(
             {
