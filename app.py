@@ -11,6 +11,20 @@ APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = APP_DIR / "plata_config.json"
 LOGO_FILE = APP_DIR / "assets" / "logo_flauteria.png"
 TODAY = date.today()
+MONTH_NAMES = (
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sep",
+    "oct",
+    "nov",
+    "dic",
+)
 DEFAULTS = {
     "initial_amount": 100000.0,
     "annual_rate": 8.0,
@@ -117,6 +131,11 @@ def money(amount):
     return f"${amount:,.2f} MXN"
 
 
+def month_label(value):
+    month = pd.Timestamp(value)
+    return f"{MONTH_NAMES[month.month - 1]} {month.year}"
+
+
 def deposit_value(deposit, annual_rate, as_of=TODAY):
     deposit_date = date.fromisoformat(deposit["date"])
     elapsed_days = max((as_of - deposit_date).days, 0)
@@ -179,18 +198,22 @@ deposit_history = make_deposit_history(deposits)
 initial_deposit = next(item for item in deposits if item["is_initial"])
 days_invested = max((TODAY - first_deposit_date).days, 0)
 
+balance_chart_data = history.rename_axis("Mes").reset_index()
+balance_chart_data["Mes"] = [month_label(month) for month in balance_chart_data["Mes"]]
+balance_month_order = balance_chart_data["Mes"].tolist()
 balance_chart = (
-    alt.Chart(history.rename_axis("Mes").reset_index())
+    alt.Chart(balance_chart_data)
     .mark_bar(size=24, color="#e87924")
     .encode(
         x=alt.X(
-            "Mes:T",
+            "Mes:N",
+            sort=balance_month_order,
             title="Mes",
-            axis=alt.Axis(format="%b %Y", labelAngle=-45),
+            axis=alt.Axis(labelAngle=-45, labelOverlap="greedy"),
         ),
         y=alt.Y("Saldo simulado:Q", title="Saldo simulado (MXN)"),
         tooltip=[
-            alt.Tooltip("Mes:T", title="Mes", format="%b %Y"),
+            alt.Tooltip("Mes:N", title="Mes"),
             alt.Tooltip("Saldo simulado:Q", title="Saldo (MXN)", format=",.2f"),
         ],
     )
@@ -200,14 +223,17 @@ deposit_chart_data = deposit_history.rename_axis("Mes").reset_index().melt(
     var_name="Tipo",
     value_name="Monto",
 )
+deposit_chart_data["Mes"] = [month_label(month) for month in deposit_chart_data["Mes"]]
+deposit_month_order = [month_label(month) for month in deposit_history.index]
 deposit_chart = (
     alt.Chart(deposit_chart_data)
     .mark_bar(size=24)
     .encode(
         x=alt.X(
-            "Mes:T",
+            "Mes:N",
+            sort=deposit_month_order,
             title="Mes",
-            axis=alt.Axis(format="%b %Y", labelAngle=-45),
+            axis=alt.Axis(labelAngle=-45, labelOverlap="greedy"),
         ),
         y=alt.Y("Monto:Q", title="Depósitos (MXN)", stack="zero"),
         color=alt.Color(
@@ -218,9 +244,8 @@ deposit_chart = (
                 range=["#e87924", "#75808a"],
             ),
         ),
-        order=alt.Order("Tipo:N", sort="ascending"),
         tooltip=[
-            alt.Tooltip("Mes:T", title="Mes", format="%b %Y"),
+            alt.Tooltip("Mes:N", title="Mes"),
             alt.Tooltip("Tipo:N", title="Tipo"),
             alt.Tooltip("Monto:Q", title="Monto (MXN)", format=",.2f"),
         ],
