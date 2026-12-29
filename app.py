@@ -35,7 +35,7 @@ st.markdown(
     }
     .stApp { background: var(--canvas); color: var(--ink); }
     [data-testid="stSidebar"] { background: #e8ebee; }
-    .block-container { padding-top: 2rem; }
+    .block-container { padding-top: 4rem; }
     .plata-eyebrow {
         color: var(--silver-dark); font-size: .82rem; font-weight: 700;
         letter-spacing: .12em; text-transform: uppercase;
