@@ -12,7 +12,6 @@ LOGO_FILE = APP_DIR / "assets" / "logo_flauteria.png"
 TODAY = date.today()
 DEFAULTS = {
     "initial_amount": 100000.0,
-    "growth_amount": 8000.0,
     "annual_rate": 8.0,
     "deposit_date": (TODAY - timedelta(days=365)).isoformat(),
 }
@@ -61,59 +60,94 @@ st.markdown(
 
 def load_config():
     if not CONFIG_FILE.exists():
-        return DEFAULTS.copy()
+        return {
+            "annual_rate": DEFAULTS["annual_rate"],
+            "deposits": [
+                {
+                    "amount": DEFAULTS["initial_amount"],
+                    "date": DEFAULTS["deposit_date"],
+                }
+            ],
+        }
     with CONFIG_FILE.open("r", encoding="utf-8") as config_file:
         saved = json.load(config_file)
-    return {**DEFAULTS, **saved}
+    if "deposits" in saved:
+        deposits = [
+            {
+                "amount": float(deposit["amount"]),
+                "date": date.fromisoformat(deposit["date"]).isoformat(),
+            }
+            for deposit in saved["deposits"]
+        ]
+    else:
+        deposits = [
+            {
+                "amount": float(saved.get("initial_amount", DEFAULTS["initial_amount"])),
+                "date": date.fromisoformat(
+                    saved.get("deposit_date", DEFAULTS["deposit_date"])
+                ).isoformat(),
+            }
+        ]
+    if not deposits:
+        raise ValueError("El historial debe incluir al menos un depósito.")
+    if any(deposit["amount"] < 0 for deposit in deposits):
+        raise ValueError("Los montos de los depósitos no pueden ser negativos.")
+    if any(date.fromisoformat(deposit["date"]) > TODAY for deposit in deposits):
+        raise ValueError("Las fechas de los depósitos no pueden estar en el futuro.")
+    annual_rate = float(saved.get("annual_rate", DEFAULTS["annual_rate"]))
+    if not 0 <= annual_rate <= 100:
+        raise ValueError("La tasa anual debe estar entre 0% y 100%.")
+    return {
+        "annual_rate": annual_rate,
+        "deposits": deposits,
+    }
 
 
 def money(amount):
     return f"${amount:,.2f} MXN"
 
 
-def make_history(initial_amount, growth_amount, annual_rate, deposit_date):
-    start = pd.Timestamp(deposit_date)
+def deposit_value(deposit, annual_rate, as_of=TODAY):
+    deposit_date = date.fromisoformat(deposit["date"])
+    elapsed_days = max((as_of - deposit_date).days, 0)
+    return deposit["amount"] * (1 + annual_rate / 100) ** (elapsed_days / 365.0)
+
+
+def make_history(deposits, annual_rate):
+    start = pd.Timestamp(min(date.fromisoformat(item["date"]) for item in deposits))
     end = pd.Timestamp(TODAY)
     dates = pd.date_range(start=start, end=end, freq="D")
-    if len(dates) == 0:
-        dates = pd.DatetimeIndex([end])
-    total_days = max((end - start).days, 0)
-    elapsed_years = (dates - start).days / 365.0
-    rate = annual_rate / 100.0
-    if total_days == 0:
-        accrued_growth = pd.Series(growth_amount, index=dates)
-    elif rate == 0:
-        accrued_growth = growth_amount * (dates - start).days / total_days
-    else:
-        full_period_growth = (1 + rate) ** (total_days / 365.0) - 1
-        accrued_growth = growth_amount * (
-            ((1 + rate) ** elapsed_years - 1) / full_period_growth
+    balance = pd.Series(0.0, index=dates)
+    for deposit in deposits:
+        deposit_date = pd.Timestamp(deposit["date"])
+        active_dates = dates >= deposit_date
+        elapsed_years = (dates[active_dates] - deposit_date).days / 365.0
+        balance.loc[active_dates] += deposit["amount"] * (
+            (1 + annual_rate / 100) ** elapsed_years
         )
-    return pd.DataFrame(
-        {"Saldo simulado": initial_amount + accrued_growth},
-        index=dates,
-    )
+    return pd.DataFrame({"Saldo simulado": balance})
 
 
 try:
     config = load_config()
-except (OSError, json.JSONDecodeError) as error:
+except (OSError, ValueError, TypeError, KeyError) as error:
     st.error(f"No se pudo leer la configuración local de Plata: {error}")
     st.stop()
 
-deposit_date = date.fromisoformat(config["deposit_date"])
-initial_amount = float(config["initial_amount"])
-growth_amount = float(config["growth_amount"])
+deposits = config["deposits"]
+first_deposit_date = min(date.fromisoformat(item["date"]) for item in deposits)
+total_deposited = sum(item["amount"] for item in deposits)
 annual_rate = float(config["annual_rate"])
-account_balance = initial_amount + growth_amount
-history = make_history(initial_amount, growth_amount, annual_rate, deposit_date)
-days_invested = max((TODAY - deposit_date).days, 0)
+account_balance = sum(deposit_value(item, annual_rate) for item in deposits)
+accumulated_growth = account_balance - total_deposited
+history = make_history(deposits, annual_rate)
+days_invested = max((TODAY - first_deposit_date).days, 0)
 
 with st.sidebar:
     if LOGO_FILE.exists():
         st.image(str(LOGO_FILE), width="stretch")
     st.markdown("## PLATA")
-    st.caption("Simulador de cuenta · Proyecto ficticio")
+    st.caption("Resumen de proyectos de inversión")
     st.divider()
     st.markdown("**Cuenta de inversión**")
     st.markdown(f"`•••• 2048`")
@@ -130,15 +164,15 @@ with tabs[0]:
     st.markdown('<div class="plata-eyebrow">Saldo total simulado</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="plata-balance">{money(account_balance)}</div>', unsafe_allow_html=True)
     st.markdown(
-        f'<div class="plata-caption">Actualizado hoy · {days_invested:,} días desde el depósito</div>',
+        f'<div class="plata-caption">Actualizado hoy · {days_invested:,} días desde el primer depósito</div>',
         unsafe_allow_html=True,
     )
     st.write("")
     cards = st.columns(3)
     card_data = [
-        ("Monto inicial", money(initial_amount)),
-        ("Crecimiento ingresado", money(growth_amount)),
-        ("Tasa anual para simulación", f"{annual_rate:.2f}%"),
+        ("Total depositado", money(total_deposited)),
+        ("Crecimiento acumulado", money(accumulated_growth)),
+        ("Tasa anual", f"{annual_rate:.2f}%"),
     ]
     for column, (label, value) in zip(cards, card_data):
         column.markdown(
@@ -157,14 +191,14 @@ with tabs[0]:
 with tabs[1]:
     st.subheader("Evolución del saldo")
     st.markdown(
-        f"Desde el **{deposit_date.strftime('%d/%m/%Y')}**, con una tasa anual simulada de **{annual_rate:.2f}%**."
+        f"Desde el primer depósito, el **{first_deposit_date.strftime('%d/%m/%Y')}**, con una tasa anual de **{annual_rate:.2f}%**."
     )
     st.line_chart(history, color="#e87924", height=380)
     st.dataframe(
         pd.DataFrame(
             {
-                "Dato": ["Monto inicial", "Crecimiento ingresado", "Saldo simulado actual"],
-                "Monto": [money(initial_amount), money(growth_amount), money(account_balance)],
+                "Dato": ["Total depositado", "Crecimiento acumulado", "Saldo simulado actual"],
+                "Monto": [money(total_deposited), money(accumulated_growth), money(account_balance)],
             }
         ),
         hide_index=True,
@@ -172,52 +206,78 @@ with tabs[1]:
     )
 
 with tabs[2]:
-    st.subheader("Configuración de la simulación")
+    st.subheader("Configuración")
     st.markdown(
-        "Ajusta los datos ficticios de la cuenta. Los cambios se guardan localmente en este equipo."
+        "El crecimiento acumulado se calcula con el monto y la fecha de cada depósito, además de la tasa anual."
     )
-    with st.form("plata_settings"):
-        new_initial_amount = st.number_input(
-            "Monto que se ingresó inicialmente (MXN)",
-            min_value=0.0,
-            value=initial_amount,
-            step=1000.0,
-            format="%.2f",
-        )
-        new_growth_amount = st.number_input(
-            "Cuánto ha subido desde el depósito (MXN)",
-            min_value=0.0,
-            value=growth_amount,
-            step=500.0,
-            format="%.2f",
-        )
+    st.caption(
+        "Esta app es pública: los datos se comparten entre visitantes y pueden perderse al reiniciar. "
+        "No ingreses información financiera real."
+    )
+    with st.form("annual_rate_settings"):
         new_annual_rate = st.number_input(
-            "Tasa anual para simular la trayectoria (%)",
+            "Tasa anual (%)",
             min_value=0.0,
             max_value=100.0,
             value=annual_rate,
             step=0.25,
             format="%.2f",
         )
+        rate_submitted = st.form_submit_button("Guardar tasa anual", type="primary")
+
+    if rate_submitted:
+        config["annual_rate"] = new_annual_rate
+        try:
+            with CONFIG_FILE.open("w", encoding="utf-8") as config_file:
+                json.dump(config, config_file, ensure_ascii=False, indent=2)
+        except OSError as error:
+            st.error(f"No se pudo guardar la configuración local de Plata: {error}")
+        else:
+            st.success("Tasa anual guardada.")
+            st.rerun()
+
+    st.subheader("Añadir nuevo depósito")
+    with st.form("add_deposit"):
+        new_deposit_amount = st.number_input(
+            "Monto del depósito (MXN)",
+            min_value=0.01,
+            step=500.0,
+            format="%.2f",
+        )
         new_deposit_date = st.date_input(
-            "Fecha en que se ingresó el dinero",
-            value=deposit_date,
+            "Fecha del depósito",
+            value=TODAY,
             max_value=TODAY,
             format="DD/MM/YYYY",
         )
-        submitted = st.form_submit_button("Guardar configuración", type="primary")
-    if submitted:
+        deposit_submitted = st.form_submit_button("Añadir depósito", type="primary")
+    if deposit_submitted:
         updated_config = {
-            "initial_amount": new_initial_amount,
-            "growth_amount": new_growth_amount,
-            "annual_rate": new_annual_rate,
-            "deposit_date": new_deposit_date.isoformat(),
+            "annual_rate": annual_rate,
+            "deposits": [
+                *deposits,
+                {
+                    "amount": new_deposit_amount,
+                    "date": new_deposit_date.isoformat(),
+                },
+            ],
         }
         try:
             with CONFIG_FILE.open("w", encoding="utf-8") as config_file:
                 json.dump(updated_config, config_file, ensure_ascii=False, indent=2)
         except OSError as error:
-            st.error(f"No se pudo guardar la configuración local: {error}")
+            st.error(f"No se pudo guardar el depósito en el historial local: {error}")
         else:
-            st.success("Configuración guardada.")
+            st.success("Depósito añadido al historial.")
             st.rerun()
+
+    st.subheader("Historial de depósitos")
+    deposit_rows = [
+        {
+            "Fecha": date.fromisoformat(item["date"]).strftime("%d/%m/%Y"),
+            "Monto depositado": money(item["amount"]),
+            "Valor simulado actual": money(deposit_value(item, annual_rate)),
+        }
+        for item in sorted(deposits, key=lambda item: item["date"])
+    ]
+    st.dataframe(pd.DataFrame(deposit_rows), hide_index=True, width="stretch")

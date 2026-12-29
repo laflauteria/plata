@@ -13,9 +13,19 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-La aplicación tiene pestañas de resumen, evolución y configuración. Los datos se guardan localmente en `plata_config.json` (ignorado por Git). La tasa anual es solo un parámetro de simulación y el crecimiento ingresado define el aumento acumulado que se representa en la gráfica.
+La aplicación tiene pestañas de resumen, evolución y configuración. En configuración puedes añadir depósitos con su monto y fecha; el saldo y el crecimiento acumulado se calculan aplicando la tasa anual a cada depósito desde su fecha. El historial se guarda en `plata_config.json` (ignorado por Git). Como la app desplegada es pública, los datos se comparten entre visitantes; en Streamlit Community Cloud, el archivo no es almacenamiento persistente y puede perderse cuando la app se reinicia o se vuelve a desplegar. No ingreses información financiera real.
 
 El logo se carga desde `assets/logo_flauteria.png`.
+
+## Desplegar en Streamlit Community Cloud
+
+El repositorio está listo para desplegarse desde GitHub:
+
+1. Inicia sesión en [share.streamlit.io](https://share.streamlit.io/) con la cuenta de GitHub que tiene acceso al repositorio.
+2. Selecciona **Create app** y elige `laflauteria/plata`, la rama `main` y el archivo `app.py`.
+3. Pulsa **Deploy**. Streamlit instalará las dependencias de `requirements.txt` y publicará la aplicación en una URL de Streamlit.
+
+No hace falta configurar secretos para esta aplicación.
 
 ## Repositorio
 
